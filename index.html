@@ -171,7 +171,19 @@ section{ position: relative; }
   width: 100%;
   height: 100%;
   object-fit: cover;
+  z-index: 1;
 }
+
+.intro-poster{
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+  transition: opacity .6s ease;
+}
+.intro-poster.gone{ opacity: 0; pointer-events: none; }
 
 .intro-scrim{
   position: absolute;
@@ -184,6 +196,7 @@ section{ position: relative; }
   gap: 18px;
   transition: opacity .5s ease;
   cursor: pointer;
+  z-index: 3;
 }
 .intro-scrim.gone{ opacity: 0; pointer-events: none; }
 
@@ -191,7 +204,7 @@ section{ position: relative; }
   position: absolute;
   top: 22px;
   right: 22px;
-  z-index: 2;
+  z-index: 4;
   background: rgba(255,255,255,0.14);
   border: 1px solid rgba(255,255,255,0.4);
   color: #f2ead9;
@@ -745,8 +758,9 @@ section{ position: relative; }
 
 <!-- ================= INTRO SEAL OVERLAY ================= -->
 <div id="intro" aria-label="مقدمة الدعوة">
-  <video id="intro-video" src="assets/intro-seal.mp4" playsinline muted preload="auto"></video>
-  <audio id="intro-song" src="https://asmaa-mohamed.vercel.app/images/hessenelgassme.mp3" preload="auto" loop></audio>
+  <video id="intro-video" src="assets/intro-seal.mp4" playsinline muted preload="none"></video>
+  <img class="intro-poster" id="intro-poster" src="assets/image.png" alt="">
+  <audio id="intro-song" src="https://asmaa-mohamed.vercel.app/images/hessenelgassme.mp3" preload="none" loop></audio>
   <button class="intro-skip" id="intro-skip" type="button">
     <span data-ar="تخطي" data-en="Skip">تخطي</span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
@@ -979,10 +993,14 @@ document.documentElement.classList.add('intro-active');
 (function(){
   const introEl   = document.getElementById('intro');
   const video     = document.getElementById('intro-video');
+  const poster    = document.getElementById('intro-poster');
   const song      = document.getElementById('intro-song');
   const scrim     = document.getElementById('intro-scrim');
   const skipBtn   = document.getElementById('intro-skip');
   const heroVideo = document.getElementById('hero-video');
+
+  let started = false;
+  let fallbackTimer = null;
 
   function finishIntro(){
     introEl.classList.add('hide');
@@ -991,16 +1009,50 @@ document.documentElement.classList.add('intro-active');
     setTimeout(function(){ introEl.style.display = 'none'; }, 1050);
   }
 
+  function hidePoster(){
+    poster.classList.add('gone');
+  }
+
   function startPlayback(){
+    if(started) return;
+    started = true;
     scrim.classList.add('gone');
-    video.play().catch(function(){ /* autoplay blocked, stays on poster */ });
+
+    /* Keep the poster on screen until the video is actually ready to play,
+       so a slow mobile connection never shows a blank/black frame. */
+    video.addEventListener('playing', hidePoster, { once: true });
+
+    /* Safety net: if the video can't load or play within a few seconds
+       (slow connection, unsupported format, etc.), don't leave the guest
+       stuck — fade the poster and move on to the invitation. */
+    fallbackTimer = setTimeout(function(){
+      hidePoster();
+      finishIntro();
+    }, 6000);
+
+    video.addEventListener('error', function(){
+      clearTimeout(fallbackTimer);
+      hidePoster();
+      finishIntro();
+    }, { once: true });
+
+    video.load();
+    video.play().catch(function(){
+      clearTimeout(fallbackTimer);
+      hidePoster();
+      finishIntro();
+    });
     song.play().catch(function(){ /* playback blocked until user interaction */ });
   }
 
   scrim.addEventListener('click', startPlayback);
-  video.addEventListener('ended', finishIntro);
+  video.addEventListener('ended', function(){
+    clearTimeout(fallbackTimer);
+    finishIntro();
+  });
   skipBtn.addEventListener('click', function(e){
     e.stopPropagation();
+    clearTimeout(fallbackTimer);
     video.pause();
     finishIntro();
   });
